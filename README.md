@@ -24,6 +24,9 @@ The toolbox page is hosted in an internal `Overlay`, so Material tooltips and
 other overlay-based widgets work when `AppToolbox` is mounted from
 `MaterialApp.builder`.
 
+Version `0.3.0` adds a persistent page host, modal barrier, Back handling,
+versioned position records, custom drag handles, and action lifecycle hooks.
+
 Version `0.2.1` fixes late position-storage restoration after the first frame.
 
 Version `0.2.0` adds action policies, duplicate-action protection, safe error

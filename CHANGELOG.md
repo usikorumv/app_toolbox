@@ -1,3 +1,10 @@
+## 0.3.0
+
+- Preserve toolbox page state with a persistent overlay host.
+- Add modal barrier configuration and toolbox-first Back handling.
+- Add versioned normalized position records and custom drag handles.
+- Add action visibility, timeout, confirmation, and lifecycle hooks.
+
 ## 0.2.1
 
 - Fix late position-storage restoration after the first frame.

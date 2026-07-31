@@ -9,6 +9,7 @@ class AppToolboxAction {
     this.enabled = true,
     this.requiresConfirmation = false,
     this.confirm,
+    this.timeout,
   });
 
   final String id;
@@ -17,5 +18,6 @@ class AppToolboxAction {
   final bool enabled;
   final bool requiresConfirmation;
   final FutureOr<bool> Function()? confirm;
+  final Duration? timeout;
   final FutureOr<void> Function() execute;
 }

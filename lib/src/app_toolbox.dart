@@ -21,6 +21,14 @@ typedef AppToolboxErrorBuilder =
       AppToolboxController controller,
     );
 
+typedef AppToolboxDragHandleBuilder =
+    Widget Function(
+      BuildContext context, {
+      required Widget child,
+      required GestureDragUpdateCallback onUpdate,
+      required GestureDragEndCallback onEnd,
+    });
+
 class AppToolbox extends StatefulWidget {
   const AppToolbox({
     required this.child,
@@ -42,6 +50,13 @@ class AppToolbox extends StatefulWidget {
     this.edgePadding = 12,
     this.draggable = true,
     this.snapToEdge = true,
+    this.dragEnabled,
+    this.snapEnabled,
+    this.dragHandleBuilder,
+    this.dragHandleSemanticsLabel = 'Move app toolbox',
+    this.showBarrier = true,
+    this.barrierColor = const Color(0x8A000000),
+    this.dismissOnBarrierTap = false,
   });
 
   final Widget child;
@@ -62,6 +77,13 @@ class AppToolbox extends StatefulWidget {
   final double edgePadding;
   final bool draggable;
   final bool snapToEdge;
+  final bool? dragEnabled;
+  final bool? snapEnabled;
+  final AppToolboxDragHandleBuilder? dragHandleBuilder;
+  final String? dragHandleSemanticsLabel;
+  final bool showBarrier;
+  final Color barrierColor;
+  final bool dismissOnBarrierTap;
 
   @override
   State<AppToolbox> createState() => _AppToolboxState();
@@ -128,10 +150,7 @@ class _AppToolboxState extends State<AppToolbox> {
   Future<void> _loadPosition() async {
     try {
       final saved = await widget.positionStorage?.read();
-      if (!mounted || saved == null) {
-        return;
-      }
-      if (_userMovedPosition) {
+      if (!mounted || saved == null || _userMovedPosition) {
         return;
       }
       setState(() {
@@ -170,28 +189,19 @@ class _AppToolboxState extends State<AppToolbox> {
           fit: StackFit.expand,
           children: [
             widget.child,
-            if (_controller.isOpen)
-              Positioned.fill(
-                child: Overlay(
-                  initialEntries: [
-                    OverlayEntry(
-                      builder: (overlayContext) => PopScope<void>(
-                        canPop: false,
-                        onPopInvokedWithResult: (didPop, _) {
-                          if (!didPop) {
-                            _controller.close();
-                          }
-                        },
-                        child: Material(
-                          color: Colors.transparent,
-                          child: _buildPage(overlayContext),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
+            Positioned.fill(
+              child: _AppToolboxOverlayHost(
+                visible: _controller.isOpen,
+                controller: _controller,
+                pageBuilder: widget.pageBuilder,
+                errorBuilder: widget.errorBuilder,
+                onError: widget.onError,
+                showBarrier: widget.showBarrier,
+                barrierColor: widget.barrierColor,
+                dismissOnBarrierTap: widget.dismissOnBarrierTap,
+              ),
+            ),
+            if (!_controller.isOpen)
               Positioned(
                 left: position.dx,
                 top: position.dy,
@@ -216,57 +226,52 @@ class _AppToolboxState extends State<AppToolbox> {
       label: widget.triggerSemanticsLabel,
       child: widget.triggerBuilder(context, _controller.open),
     );
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onPanUpdate: widget.draggable
-          ? (details) {
-              _userMovedPosition = true;
-              setState(() {
-                _position = _clamp(
-                  (_position ?? position) + details.delta,
-                  size,
-                  mediaQuery.viewPadding,
-                );
-              });
-            }
-          : null,
-      onPanEnd: widget.draggable
-          ? (_) {
-              final current = _position ?? position;
-              final resolved = widget.snapToEdge
-                  ? _snap(current, size, mediaQuery.viewPadding)
-                  : current;
-              setState(() => _position = resolved);
-              final positionValue = AppToolboxPosition.fromOffsetNormalized(
-                resolved,
-                size,
-              );
-              _safeCallback(
-                () => widget.onPositionChanged?.call(positionValue),
-              );
-              unawaited(_writePosition(positionValue));
-            }
-          : null,
-      child: trigger,
-    );
-  }
-
-  Widget _buildPage(BuildContext context) {
-    try {
-      return widget.pageBuilder(context, _controller);
-    } catch (error, stackTrace) {
-      _reportError(error, stackTrace);
-      final errorBuilder = widget.errorBuilder;
-      if (errorBuilder != null) {
-        try {
-          return errorBuilder(context, error, stackTrace, _controller);
-        } catch (fallbackError, fallbackStackTrace) {
-          _reportError(fallbackError, fallbackStackTrace);
-        }
-      }
-      return _DefaultErrorPage(onClose: _controller.close);
+    final dragEnabled = widget.dragEnabled ?? widget.draggable;
+    final snapEnabled = widget.snapEnabled ?? widget.snapToEdge;
+    void onUpdate(DragUpdateDetails details) {
+      _userMovedPosition = true;
+      setState(() {
+        _position = _clamp(
+          (_position ?? position) + details.delta,
+          size,
+          mediaQuery.viewPadding,
+        );
+      });
     }
+
+    void onEnd(DragEndDetails _) {
+      final current = _position ?? position;
+      final resolved = snapEnabled
+          ? _snap(current, size, mediaQuery.viewPadding)
+          : current;
+      setState(() => _position = resolved);
+      final value = AppToolboxPosition.fromOffsetNormalized(resolved, size);
+      _safeCallback(() => widget.onPositionChanged?.call(value));
+      unawaited(_writePosition(value));
+    }
+
+    if (widget.dragHandleBuilder != null) {
+      return Semantics(
+        container: true,
+        label: widget.dragHandleSemanticsLabel,
+        child: widget.dragHandleBuilder!(
+          context,
+          child: trigger,
+          onUpdate: onUpdate,
+          onEnd: onEnd,
+        ),
+      );
+    }
+    return Semantics(
+      container: true,
+      label: dragEnabled ? widget.dragHandleSemanticsLabel : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanUpdate: dragEnabled ? onUpdate : null,
+        onPanEnd: dragEnabled ? onEnd : null,
+        child: trigger,
+      ),
+    );
   }
 
   Future<void> _writePosition(AppToolboxPosition position) async {
@@ -288,7 +293,7 @@ class _AppToolboxState extends State<AppToolbox> {
     try {
       callback();
     } catch (_) {
-      // Toolbox callbacks must never affect the host application.
+      // Toolbox callbacks must not affect the host application.
     }
   }
 
@@ -308,8 +313,7 @@ class _AppToolboxState extends State<AppToolbox> {
   }
 
   Offset _snap(Offset position, Size size, EdgeInsets viewPadding) {
-    final centerX = position.dx + widget.triggerSize.width / 2;
-    final left = centerX < size.width / 2;
+    final left = position.dx + widget.triggerSize.width / 2 < size.width / 2;
     return _clamp(
       Offset(
         left
@@ -331,8 +335,125 @@ class _AppToolboxState extends State<AppToolbox> {
         viewPadding.bottom -
         widget.triggerSize.height -
         widget.edgePadding;
-
     return Offset(position.dx.clamp(minX, maxX), position.dy.clamp(minY, maxY));
+  }
+}
+
+class _AppToolboxOverlayHost extends StatefulWidget {
+  const _AppToolboxOverlayHost({
+    required this.visible,
+    required this.controller,
+    required this.pageBuilder,
+    required this.errorBuilder,
+    required this.onError,
+    required this.showBarrier,
+    required this.barrierColor,
+    required this.dismissOnBarrierTap,
+  });
+
+  final bool visible;
+  final AppToolboxController controller;
+  final AppToolboxPageBuilder pageBuilder;
+  final AppToolboxErrorBuilder? errorBuilder;
+  final void Function(Object error, StackTrace stackTrace)? onError;
+  final bool showBarrier;
+  final Color barrierColor;
+  final bool dismissOnBarrierTap;
+
+  @override
+  State<_AppToolboxOverlayHost> createState() => _AppToolboxOverlayHostState();
+}
+
+class _AppToolboxOverlayHostState extends State<_AppToolboxOverlayHost> {
+  Widget? _page;
+
+  @override
+  Widget build(BuildContext context) {
+    final page = _page ??= _createPage(context);
+    return BackButtonListener(
+      onBackButtonPressed: () async {
+        if (!widget.visible) {
+          return false;
+        }
+        widget.controller.close();
+        return true;
+      },
+      child: Offstage(
+        offstage: !widget.visible,
+        child: _PersistentToolboxOverlay(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (widget.showBarrier)
+                ModalBarrier(
+                  color: widget.barrierColor,
+                  dismissible: widget.dismissOnBarrierTap,
+                  onDismiss: widget.controller.close,
+                ),
+              page,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _createPage(BuildContext context) {
+    try {
+      return Material(
+        color: Colors.transparent,
+        child: widget.pageBuilder(context, widget.controller),
+      );
+    } catch (error, stackTrace) {
+      try {
+        widget.onError?.call(error, stackTrace);
+      } catch (_) {}
+      final errorBuilder = widget.errorBuilder;
+      if (errorBuilder != null) {
+        try {
+          return errorBuilder(context, error, stackTrace, widget.controller);
+        } catch (fallbackError, fallbackStackTrace) {
+          try {
+            widget.onError?.call(fallbackError, fallbackStackTrace);
+          } catch (_) {}
+        }
+      }
+      return _DefaultErrorPage(onClose: widget.controller.close);
+    }
+  }
+}
+
+class _PersistentToolboxOverlay extends StatefulWidget {
+  const _PersistentToolboxOverlay({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PersistentToolboxOverlay> createState() =>
+      _PersistentToolboxOverlayState();
+}
+
+class _PersistentToolboxOverlayState extends State<_PersistentToolboxOverlay> {
+  late final OverlayEntry _entry;
+  late Widget _child;
+
+  @override
+  void initState() {
+    super.initState();
+    _child = widget.child;
+    _entry = OverlayEntry(builder: (_) => _child);
+  }
+
+  @override
+  void didUpdateWidget(covariant _PersistentToolboxOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _child = widget.child;
+    _entry.markNeedsBuild();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Overlay(initialEntries: <OverlayEntry>[_entry]);
   }
 }
 
