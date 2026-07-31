@@ -1,0 +1,19 @@
+name: app_toolbox
+description: A customizable runtime toolbox overlay for Flutter applications.
+version: 0.1.0
+publish_to: none
+repository: https://github.com/usikorumv/app_toolbox
+issue_tracker: https://github.com/usikorumv/app_toolbox/issues
+
+environment:
+  sdk: ^3.12.2
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter

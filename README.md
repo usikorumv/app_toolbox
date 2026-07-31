@@ -1,0 +1,21 @@
+# app_toolbox
+
+Reusable Flutter runtime toolbox overlay. The package provides a customizable
+floating trigger, drag and snap behavior, an overlay page, and explicit
+extension points for application snapshots, actions, and panels.
+
+```dart
+AppToolbox(
+  enabled: true,
+  triggerBuilder: (context, open) => MyButton(onPressed: open),
+  pageBuilder: (context, controller) => MyToolboxPage(
+    controller: controller,
+  ),
+  child: const App(),
+)
+```
+
+`app_toolbox` does not depend on a router, state manager, logger, service
+locator, design system, or application-specific package. The application owns
+the page and explicitly registers any snapshots or actions through
+`AppToolboxRegistry`.
