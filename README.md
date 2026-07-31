@@ -23,3 +23,7 @@ the page and explicitly registers any snapshots or actions through
 The toolbox page is hosted in an internal `Overlay`, so Material tooltips and
 other overlay-based widgets work when `AppToolbox` is mounted from
 `MaterialApp.builder`.
+
+Version `0.2.0` adds action policies, duplicate-action protection, safe error
+fallbacks, lifecycle callbacks, adaptive position storage, and configurable
+drag/snap behavior.

@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:app_toolbox/src/app_toolbox_controller.dart';
+import 'package:app_toolbox/src/app_toolbox_policy.dart';
 import 'package:app_toolbox/src/app_toolbox_position.dart';
 import 'package:app_toolbox/src/app_toolbox_position_storage.dart';
 import 'package:app_toolbox/src/app_toolbox_registry.dart';
@@ -11,6 +13,14 @@ typedef AppToolboxTriggerBuilder =
 typedef AppToolboxPageBuilder =
     Widget Function(BuildContext context, AppToolboxController controller);
 
+typedef AppToolboxErrorBuilder =
+    Widget Function(
+      BuildContext context,
+      Object error,
+      StackTrace stackTrace,
+      AppToolboxController controller,
+    );
+
 class AppToolbox extends StatefulWidget {
   const AppToolbox({
     required this.child,
@@ -21,9 +31,17 @@ class AppToolbox extends StatefulWidget {
     this.controller,
     this.registry = const AppToolboxRegistry(),
     this.positionStorage,
+    this.policy = const AppToolboxPolicy(),
+    this.errorBuilder,
+    this.onOpened,
+    this.onClosed,
+    this.onError,
+    this.onPositionChanged,
     this.triggerSemanticsLabel = 'Open app toolbox',
     this.triggerSize = const Size(48, 48),
     this.edgePadding = 12,
+    this.draggable = true,
+    this.snapToEdge = true,
   });
 
   final Widget child;
@@ -33,9 +51,17 @@ class AppToolbox extends StatefulWidget {
   final AppToolboxController? controller;
   final AppToolboxRegistry registry;
   final AppToolboxPositionStorage? positionStorage;
+  final AppToolboxPolicy policy;
+  final AppToolboxErrorBuilder? errorBuilder;
+  final VoidCallback? onOpened;
+  final VoidCallback? onClosed;
+  final void Function(Object error, StackTrace stackTrace)? onError;
+  final ValueChanged<AppToolboxPosition>? onPositionChanged;
   final String? triggerSemanticsLabel;
   final Size triggerSize;
   final double edgePadding;
+  final bool draggable;
+  final bool snapToEdge;
 
   @override
   State<AppToolbox> createState() => _AppToolboxState();
@@ -43,56 +69,78 @@ class AppToolbox extends StatefulWidget {
 
 class _AppToolboxState extends State<AppToolbox> {
   late AppToolboxController _controller;
+  late bool _ownsController;
   Offset? _position;
-  bool _storageLoaded = false;
+  AppToolboxPosition? _savedPosition;
+  late bool _lastOpenState;
 
   @override
   void initState() {
     super.initState();
+    _ownsController = widget.controller == null;
     _controller =
-        widget.controller ?? AppToolboxController(registry: widget.registry);
+        widget.controller ??
+        AppToolboxController(registry: widget.registry, policy: widget.policy);
     _controller.addListener(_handleControllerChanged);
-    _loadPosition();
+    _lastOpenState = _controller.isOpen;
+    unawaited(_loadPosition());
   }
 
   @override
   void didUpdateWidget(covariant AppToolbox oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller == widget.controller) {
-      return;
+    if (oldWidget.enabled && !widget.enabled) {
+      _controller.close();
     }
-    _controller.removeListener(_handleControllerChanged);
-    if (widget.controller == null) {
-      _controller = AppToolboxController(registry: widget.registry);
-    } else {
-      _controller = widget.controller!;
+    if (oldWidget.controller != widget.controller) {
+      _controller.removeListener(_handleControllerChanged);
+      if (_ownsController) {
+        _controller.dispose();
+      }
+      _ownsController = widget.controller == null;
+      _controller =
+          widget.controller ??
+          AppToolboxController(
+            registry: widget.registry,
+            policy: widget.policy,
+          );
+      _controller.addListener(_handleControllerChanged);
+      _lastOpenState = _controller.isOpen;
     }
-    _controller.addListener(_handleControllerChanged);
+    if (oldWidget.positionStorage != widget.positionStorage) {
+      _position = null;
+      _savedPosition = null;
+      unawaited(_loadPosition());
+    }
   }
 
   @override
   void dispose() {
     _controller.removeListener(_handleControllerChanged);
-    if (widget.controller == null) {
+    if (_ownsController) {
       _controller.dispose();
     }
     super.dispose();
   }
 
   Future<void> _loadPosition() async {
-    final saved = await widget.positionStorage?.read();
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _storageLoaded = true;
-      if (saved != null) {
-        _position = saved.offset;
+    try {
+      final saved = await widget.positionStorage?.read();
+      if (!mounted || saved == null) {
+        return;
       }
-    });
+      setState(() => _savedPosition = saved);
+    } catch (error, stackTrace) {
+      _reportError(error, stackTrace);
+    }
   }
 
   void _handleControllerChanged() {
+    final isOpen = _controller.isOpen;
+    if (isOpen != _lastOpenState) {
+      _lastOpenState = isOpen;
+      _safeCallback(isOpen ? widget.onOpened : widget.onClosed);
+    }
     if (mounted) {
       setState(() {});
     }
@@ -128,10 +176,7 @@ class _AppToolboxState extends State<AppToolbox> {
                         },
                         child: Material(
                           color: Colors.transparent,
-                          child: widget.pageBuilder(
-                            overlayContext,
-                            _controller,
-                          ),
+                          child: _buildPage(overlayContext),
                         ),
                       ),
                     ),
@@ -166,34 +211,82 @@ class _AppToolboxState extends State<AppToolbox> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onPanStart: (_) {},
-      onPanUpdate: (details) {
-        setState(() {
-          _position = _clamp(
-            (_position ?? position) + details.delta,
-            size,
-            mediaQuery.viewPadding,
-          );
-        });
-      },
-      onPanEnd: (_) {
-        final snapped = _snap(
-          _position ?? position,
-          size,
-          mediaQuery.viewPadding,
-        );
-        setState(() => _position = snapped);
-        unawaited(
-          widget.positionStorage?.write(AppToolboxPosition.fromOffset(snapped)),
-        );
-      },
+      onPanUpdate: widget.draggable
+          ? (details) {
+              setState(() {
+                _position = _clamp(
+                  (_position ?? position) + details.delta,
+                  size,
+                  mediaQuery.viewPadding,
+                );
+              });
+            }
+          : null,
+      onPanEnd: widget.draggable
+          ? (_) {
+              final current = _position ?? position;
+              final resolved = widget.snapToEdge
+                  ? _snap(current, size, mediaQuery.viewPadding)
+                  : current;
+              setState(() => _position = resolved);
+              final positionValue = AppToolboxPosition.fromOffsetNormalized(
+                resolved,
+                size,
+              );
+              _safeCallback(
+                () => widget.onPositionChanged?.call(positionValue),
+              );
+              unawaited(_writePosition(positionValue));
+            }
+          : null,
       child: trigger,
     );
+  }
+
+  Widget _buildPage(BuildContext context) {
+    try {
+      return widget.pageBuilder(context, _controller);
+    } catch (error, stackTrace) {
+      _reportError(error, stackTrace);
+      final errorBuilder = widget.errorBuilder;
+      if (errorBuilder != null) {
+        try {
+          return errorBuilder(context, error, stackTrace, _controller);
+        } catch (fallbackError, fallbackStackTrace) {
+          _reportError(fallbackError, fallbackStackTrace);
+        }
+      }
+      return _DefaultErrorPage(onClose: _controller.close);
+    }
+  }
+
+  Future<void> _writePosition(AppToolboxPosition position) async {
+    try {
+      await widget.positionStorage?.write(position);
+    } catch (error, stackTrace) {
+      _reportError(error, stackTrace);
+    }
+  }
+
+  void _reportError(Object error, StackTrace stackTrace) {
+    _safeCallback(() => widget.onError?.call(error, stackTrace));
+  }
+
+  void _safeCallback(VoidCallback? callback) {
+    if (callback == null) {
+      return;
+    }
+    try {
+      callback();
+    } catch (_) {
+      // Toolbox callbacks must never affect the host application.
+    }
   }
 
   Offset _resolvePosition(Size size, EdgeInsets viewPadding) {
     final resolved = _clamp(
       _position ??
+          (_savedPosition?.resolve(size)) ??
           Offset(
             size.width - widget.triggerSize.width - widget.edgePadding,
             viewPadding.top + widget.edgePadding,
@@ -201,9 +294,7 @@ class _AppToolboxState extends State<AppToolbox> {
       size,
       viewPadding,
     );
-    if (_position != resolved && (_storageLoaded || _position == null)) {
-      _position = resolved;
-    }
+    _position ??= resolved;
     return resolved;
   }
 
@@ -233,5 +324,31 @@ class _AppToolboxState extends State<AppToolbox> {
         widget.edgePadding;
 
     return Offset(position.dx.clamp(minX, maxX), position.dy.clamp(minY, maxY));
+  }
+}
+
+class _DefaultErrorPage extends StatelessWidget {
+  const _DefaultErrorPage({required this.onClose});
+
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Close',
+          onPressed: onClose,
+          icon: const Icon(Icons.close_rounded),
+        ),
+        title: const Text('Toolbox error'),
+      ),
+      body: const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('The toolbox page could not be opened.'),
+        ),
+      ),
+    );
   }
 }

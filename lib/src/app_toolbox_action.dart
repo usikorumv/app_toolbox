@@ -6,10 +6,16 @@ class AppToolboxAction {
     required this.title,
     required this.execute,
     this.description,
+    this.enabled = true,
+    this.requiresConfirmation = false,
+    this.confirm,
   });
 
   final String id;
   final String title;
   final String? description;
+  final bool enabled;
+  final bool requiresConfirmation;
+  final FutureOr<bool> Function()? confirm;
   final FutureOr<void> Function() execute;
 }

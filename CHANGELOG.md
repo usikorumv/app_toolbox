@@ -1,3 +1,9 @@
+## 0.2.0
+
+- Add action policy, confirmation, single-flight execution, and error hooks.
+- Add custom page error fallback and safe storage error handling.
+- Add lifecycle callbacks, adaptive position persistence, and drag/snap flags.
+
 ## 0.1.1
 
 - Host toolbox pages in an internal overlay so tooltip-based widgets work.
