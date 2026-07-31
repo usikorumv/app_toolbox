@@ -1,3 +1,7 @@
+## 0.2.1
+
+- Fix late position-storage restoration after the first frame.
+
 ## 0.2.0
 
 - Add action policy, confirmation, single-flight execution, and error hooks.

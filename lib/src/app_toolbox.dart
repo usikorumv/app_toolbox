@@ -72,6 +72,7 @@ class _AppToolboxState extends State<AppToolbox> {
   late bool _ownsController;
   Offset? _position;
   AppToolboxPosition? _savedPosition;
+  bool _userMovedPosition = false;
   late bool _lastOpenState;
 
   @override
@@ -110,6 +111,7 @@ class _AppToolboxState extends State<AppToolbox> {
     if (oldWidget.positionStorage != widget.positionStorage) {
       _position = null;
       _savedPosition = null;
+      _userMovedPosition = false;
       unawaited(_loadPosition());
     }
   }
@@ -129,7 +131,13 @@ class _AppToolboxState extends State<AppToolbox> {
       if (!mounted || saved == null) {
         return;
       }
-      setState(() => _savedPosition = saved);
+      if (_userMovedPosition) {
+        return;
+      }
+      setState(() {
+        _savedPosition = saved;
+        _position = null;
+      });
     } catch (error, stackTrace) {
       _reportError(error, stackTrace);
     }
@@ -213,6 +221,7 @@ class _AppToolboxState extends State<AppToolbox> {
       behavior: HitTestBehavior.opaque,
       onPanUpdate: widget.draggable
           ? (details) {
+              _userMovedPosition = true;
               setState(() {
                 _position = _clamp(
                   (_position ?? position) + details.delta,
