@@ -27,6 +27,9 @@ other overlay-based widgets work when `AppToolbox` is mounted from
 Version `0.3.0` adds a persistent page host, modal barrier, Back handling,
 versioned position records, custom drag handles, and action lifecycle hooks.
 
+Version `0.3.1` fixes startup errors when the host is mounted from
+`MaterialApp.builder` without a `Router` ancestor.
+
 Version `0.2.1` fixes late position-storage restoration after the first frame.
 
 Version `0.2.0` adds action policies, duplicate-action protection, safe error

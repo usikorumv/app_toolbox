@@ -1,3 +1,7 @@
+## 0.3.1
+
+- Fix startup error when the host has no Router ancestor.
+
 ## 0.3.0
 
 - Preserve toolbox page state with a persistent overlay host.

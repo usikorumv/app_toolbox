@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:app_toolbox/src/app_toolbox_controller.dart';
 import 'package:app_toolbox/src/app_toolbox_policy.dart';
@@ -366,10 +367,49 @@ class _AppToolboxOverlayHost extends StatefulWidget {
 
 class _AppToolboxOverlayHostState extends State<_AppToolboxOverlayHost> {
   Widget? _page;
+  late final AppLifecycleListener _lifecycleListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onExitRequested: _handleExitRequested,
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final page = _page ??= _createPage(context);
+    final content = Offstage(
+      offstage: !widget.visible,
+      child: _PersistentToolboxOverlay(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (widget.showBarrier)
+              ModalBarrier(
+                color: widget.barrierColor,
+                dismissible: widget.dismissOnBarrierTap,
+                onDismiss: widget.controller.close,
+              ),
+            page,
+          ],
+        ),
+      ),
+    );
+
+    // BackButtonListener is only valid below a Router. The host is commonly
+    // mounted from MaterialApp.builder, so use the platform exit callback as
+    // the router-independent fallback instead of asserting during startup.
+    if (Router.maybeOf(context) == null) {
+      return content;
+    }
     return BackButtonListener(
       onBackButtonPressed: () async {
         if (!widget.visible) {
@@ -378,24 +418,16 @@ class _AppToolboxOverlayHostState extends State<_AppToolboxOverlayHost> {
         widget.controller.close();
         return true;
       },
-      child: Offstage(
-        offstage: !widget.visible,
-        child: _PersistentToolboxOverlay(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (widget.showBarrier)
-                ModalBarrier(
-                  color: widget.barrierColor,
-                  dismissible: widget.dismissOnBarrierTap,
-                  onDismiss: widget.controller.close,
-                ),
-              page,
-            ],
-          ),
-        ),
-      ),
+      child: content,
     );
+  }
+
+  Future<ui.AppExitResponse> _handleExitRequested() async {
+    if (!widget.visible) {
+      return ui.AppExitResponse.exit;
+    }
+    widget.controller.close();
+    return ui.AppExitResponse.cancel;
   }
 
   Widget _createPage(BuildContext context) {
