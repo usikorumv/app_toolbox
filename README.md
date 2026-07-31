@@ -19,3 +19,7 @@ AppToolbox(
 locator, design system, or application-specific package. The application owns
 the page and explicitly registers any snapshots or actions through
 `AppToolboxRegistry`.
+
+The toolbox page is hosted in an internal `Overlay`, so Material tooltips and
+other overlay-based widgets work when `AppToolbox` is mounted from
+`MaterialApp.builder`.

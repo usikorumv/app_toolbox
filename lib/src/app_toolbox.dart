@@ -116,17 +116,26 @@ class _AppToolboxState extends State<AppToolbox> {
             widget.child,
             if (_controller.isOpen)
               Positioned.fill(
-                child: PopScope<void>(
-                  canPop: false,
-                  onPopInvokedWithResult: (didPop, _) {
-                    if (!didPop) {
-                      _controller.close();
-                    }
-                  },
-                  child: Material(
-                    color: Colors.transparent,
-                    child: widget.pageBuilder(context, _controller),
-                  ),
+                child: Overlay(
+                  initialEntries: [
+                    OverlayEntry(
+                      builder: (overlayContext) => PopScope<void>(
+                        canPop: false,
+                        onPopInvokedWithResult: (didPop, _) {
+                          if (!didPop) {
+                            _controller.close();
+                          }
+                        },
+                        child: Material(
+                          color: Colors.transparent,
+                          child: widget.pageBuilder(
+                            overlayContext,
+                            _controller,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               )
             else
