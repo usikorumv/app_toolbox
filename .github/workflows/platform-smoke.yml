@@ -1,0 +1,36 @@
+name: Platform smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-example:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: web
+          - os: ubuntu-latest
+            target: linux
+          - os: ubuntu-latest
+            target: apk
+          - os: macos-latest
+            target: macos
+          - os: macos-latest
+            target: ios
+          - os: windows-latest
+            target: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 'stable'
+          channel: stable
+      - run: flutter pub get
+        working-directory: example
+      - run: flutter build ${{ matrix.target }} ${{ matrix.target == 'ios' && '--no-codesign' || '' }}
+        working-directory: example

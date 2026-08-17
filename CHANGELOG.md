@@ -1,3 +1,12 @@
+## 1.0.0
+
+- Harden action lifecycle, timeout single-flight behavior, and controller disposal.
+- Create toolbox pages lazily and add explicit persistent-page reset with `pageKey`.
+- Recreate owned configuration safely when registry or policy identity changes.
+- Add version 2 normalized position records with snapped-edge restoration.
+- Respect all safe-area insets and serialize position-storage writes.
+- Add routerless system-back handling, platform regression tests, API docs, and a runnable example.
+
 ## 0.3.1
 
 - Fix startup error when the host has no Router ancestor.
